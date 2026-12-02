@@ -40,7 +40,7 @@ export function DueDateNote({
         onBlur={save}
         onKeyDown={handleKeyDown}
         placeholder="23/04"
-        className="w-16 rounded border border-input bg-background px-1.5 py-0.5 text-xs outline-none"
+        className="w-20 rounded border border-input bg-background px-1.5 py-0.5 text-base outline-none"
       />
     )
   }
