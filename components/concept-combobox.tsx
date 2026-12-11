@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { ChevronDownIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -30,6 +30,7 @@ interface ConceptComboboxProps {
 
 export function ConceptCombobox({ categories, value, onChange, placeholder = "Seleccioná un concepto", className }: ConceptComboboxProps) {
   const [open, setOpen] = useState(false)
+  const listRef = useRef<HTMLDivElement>(null)
   const selected = categories.flatMap((c) => c.concepts).find((c) => c.id === value)
 
   return (
@@ -47,11 +48,22 @@ export function ConceptCombobox({ categories, value, onChange, placeholder = "Se
           <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-(--radix-popover-trigger-width) min-w-64 p-0" align="start">
+      <PopoverContent
+        className="w-(--radix-popover-trigger-width) min-w-64 p-0"
+        align="start"
+        // No enfocar el buscador al abrir (en el celular abriría el teclado).
+        // El foco va a la lista y no a la raíz de Command: cmdk le pasa el foco
+        // al buscador cuando cambia el resaltado si está en la raíz o en el input.
+        // Las teclas igual llegan a la raíz, así que flechas y Enter siguen andando.
+        onOpenAutoFocus={(e) => {
+          e.preventDefault()
+          listRef.current?.focus()
+        }}
+      >
         <Command filter={filterConcepts}>
           {/* 16px para evitar el zoom automático en iPhone */}
           <CommandInput placeholder="Buscar concepto..." className="text-base" />
-          <CommandList>
+          <CommandList ref={listRef} tabIndex={-1}>
             <CommandEmpty>No hay conceptos que coincidan.</CommandEmpty>
             {categories.map((category) => (
               <CommandGroup key={category.id} heading={category.name}>
