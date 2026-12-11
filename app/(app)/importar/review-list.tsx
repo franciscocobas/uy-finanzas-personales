@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { ConceptCombobox } from "@/components/concept-combobox"
 import type { ReviewMovement } from "@/lib/importers/types"
 
 type ResolvedMovement = {
@@ -199,21 +200,13 @@ export function ReviewList({ movements, duplicateFlags, accounts, categories, on
                 {row.type !== "TRANSFER" ? (
                   <div className="space-y-1">
                     <label className="text-xs text-muted-foreground">Concepto *</label>
-                    <Select value={row.conceptId} onValueChange={(v) => update(i, { conceptId: v })}>
-                      <SelectTrigger className="h-8 text-sm">
-                        <SelectValue placeholder="Seleccioná" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {getFilteredCategories(row.type).map((cat) => (
-                          <SelectGroup key={cat.id}>
-                            <SelectLabel>{cat.name}</SelectLabel>
-                            {cat.concepts.map((c) => (
-                              <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-                            ))}
-                          </SelectGroup>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <ConceptCombobox
+                      categories={getFilteredCategories(row.type)}
+                      value={row.conceptId}
+                      onChange={(v) => update(i, { conceptId: v })}
+                      placeholder="Seleccioná"
+                      className="sm:w-56"
+                    />
                   </div>
                 ) : (
                   <div className="space-y-1">
