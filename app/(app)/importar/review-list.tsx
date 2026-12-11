@@ -115,7 +115,7 @@ export function ReviewList({ movements, duplicateFlags, accounts, categories, on
 
       {hasDuplicates && (
         <p className="text-sm text-amber-600 border border-amber-200 bg-amber-50 rounded-md px-3 py-2">
-          ⚠ Hay movimientos con posibles duplicados. Excluílos o confirmá que son nuevos antes de importar.
+          ⚠ Hay movimientos con posibles duplicados. Excluílos o tocá “Es nuevo” en cada uno antes de importar.
         </p>
       )}
 
@@ -153,14 +153,26 @@ export function ReviewList({ movements, duplicateFlags, accounts, categories, on
                   <span className="text-xs text-amber-600">⚠ posible duplicado</span>
                 )}
               </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => update(i, { excluded: !row.excluded })}
-                className="shrink-0 text-xs"
-              >
-                {row.excluded ? "Incluir" : "Excluir"}
-              </Button>
+              <div className="flex shrink-0 gap-1">
+                {row.duplicateWarning && !row.excluded && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => update(i, { duplicateWarning: false })}
+                    className="text-xs"
+                  >
+                    Es nuevo
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => update(i, { excluded: !row.excluded })}
+                  className="text-xs"
+                >
+                  {row.excluded ? "Incluir" : "Excluir"}
+                </Button>
+              </div>
             </div>
 
             {!row.excluded && (
