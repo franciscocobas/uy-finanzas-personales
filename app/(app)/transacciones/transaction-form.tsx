@@ -4,7 +4,8 @@ import { useState, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { ConceptCombobox } from "@/components/concept-combobox"
 import { createTransaction, updateTransaction } from "./actions"
 import type { Account, Category, Concept, TransactionType } from "@/lib/generated/prisma/client"
 
@@ -171,23 +172,7 @@ export function TransactionForm({ accounts, categories, defaultAccountId, onDone
       {type !== "TRANSFER" && type !== "ADJUSTMENT" && (
         <div className="space-y-2">
           <Label>Concepto</Label>
-          <Select value={conceptId} onValueChange={setConceptId}>
-            <SelectTrigger>
-              <SelectValue placeholder="Seleccioná un concepto" />
-            </SelectTrigger>
-            <SelectContent>
-              {filteredCategories.map((category) => (
-                <SelectGroup key={category.id}>
-                  <SelectLabel>{category.name}</SelectLabel>
-                  {category.concepts.map((concept) => (
-                    <SelectItem key={concept.id} value={concept.id}>
-                      {concept.name}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              ))}
-            </SelectContent>
-          </Select>
+          <ConceptCombobox categories={filteredCategories} value={conceptId} onChange={setConceptId} />
         </div>
       )}
 
