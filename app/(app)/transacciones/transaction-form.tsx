@@ -1,16 +1,33 @@
 "use client"
 
-import { useState, useMemo } from "react"
+import { useState, useMemo, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ConceptCombobox } from "@/components/concept-combobox"
-import { createTransaction, updateTransaction } from "./actions"
+import { createTransaction, updateTransaction, getDeductionPreview } from "./actions"
 import type { Account, Category, Concept, TransactionType } from "@/lib/generated/prisma/client"
 
 type SerializedAccount = Omit<Account, "balance"> & { balance: number }
 type CategoryWithConcepts = Category & { concepts: Concept[] }
+
+type DeductionPreview = NonNullable<Awaited<ReturnType<typeof getDeductionPreview>>>
+
+const MONTH_NAMES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+
+function formatAmount(n: number) {
+  return "$" + n.toLocaleString("es-UY", { maximumFractionDigits: 2 })
+}
+
+function formatDay(isoDate: string) {
+  const [, m, d] = isoDate.split("-")
+  return `${d}/${m}`
+}
+
+function parseAmount(value: string) {
+  return parseFloat(value.replace(/\./g, "").replace(",", "."))
+}
 
 const TRANSACTION_TYPE_LABELS = {
   INCOME: "Ingreso",
@@ -73,6 +90,30 @@ export function TransactionForm({ accounts, categories, defaultAccountId, onDone
   const [toAccountId, setToAccountId] = useState(editing?.toAccountId ?? "")
   const [loading, setLoading] = useState(false)
 
+  // Gasto que se descuenta de un ingreso (ej: Cuota BHU → Sueldo la diaria): al crearlo se suma
+  // al ingreso del mismo mes. Al editar no se ofrece.
+  const selectedConcept = categories.flatMap((c) => c.concepts).find((c) => c.id === conceptId)
+  const deductible = !editing && type === "EXPENSE" && !!selectedConcept?.deductFromConceptId && !!date
+  const previewKey = deductible ? `${conceptId}|${date.slice(0, 7)}` : null
+  const [preview, setPreview] = useState<{ key: string; data: DeductionPreview } | null>(null)
+  const [adjustId, setAdjustId] = useState("")
+  const [adjust, setAdjust] = useState(true)
+  const deduction = preview && preview.key === previewKey ? preview.data : null
+
+  useEffect(() => {
+    if (!previewKey) return
+    let cancelled = false
+    getDeductionPreview(conceptId, date).then((data) => {
+      if (cancelled || !data) return
+      setPreview({ key: previewKey, data })
+      setAdjustId(data.candidates.length === 1 ? data.candidates[0].id : "")
+    })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- previewKey ya resume concepto y mes
+  }, [previewKey])
+
+  const adjustTarget = adjust ? deduction?.candidates.find((c) => c.id === adjustId) : undefined
+
   const filteredCategories = useMemo(() => {
     if (type === "TRANSFER" || type === "ADJUSTMENT") return []
     const categoryType = type === "INCOME" ? "INCOME" : "EXPENSE"
@@ -91,12 +132,13 @@ export function TransactionForm({ accounts, categories, defaultAccountId, onDone
     const data = {
       date,
       type: type as TransactionType,
-      amount: parseFloat(amount.replace(/\./g, "").replace(",", ".")),
+      amount: parseAmount(amount),
       description: description || undefined,
       conceptId: (type !== "TRANSFER" && type !== "ADJUSTMENT") ? conceptId : undefined,
       accountId: type !== "TRANSFER" ? accountId : undefined,
       fromAccountId: type === "TRANSFER" ? fromAccountId : undefined,
       toAccountId: type === "TRANSFER" ? toAccountId : undefined,
+      adjustTransactionId: adjustTarget?.id,
     }
 
     if (editing) {
@@ -176,6 +218,19 @@ export function TransactionForm({ accounts, categories, defaultAccountId, onDone
         </div>
       )}
 
+      {deduction && (
+        <DeductionNotice
+          deduction={deduction}
+          monthName={MONTH_NAMES[Number(date.slice(5, 7)) - 1]}
+          amount={parseAmount(amount)}
+          adjust={adjust}
+          onAdjustChange={setAdjust}
+          adjustId={adjustId}
+          onAdjustIdChange={setAdjustId}
+          accountId={accountId}
+        />
+      )}
+
       {type === "TRANSFER" && (
         <>
           <div className="space-y-2">
@@ -227,5 +282,59 @@ export function TransactionForm({ accounts, categories, defaultAccountId, onDone
         </Button>
       </div>
     </form>
+  )
+}
+
+function DeductionNotice({
+  deduction, monthName, amount, adjust, onAdjustChange, adjustId, onAdjustIdChange, accountId,
+}: {
+  deduction: DeductionPreview
+  monthName: string
+  amount: number
+  adjust: boolean
+  onAdjustChange: (v: boolean) => void
+  adjustId: string
+  onAdjustIdChange: (id: string) => void
+  accountId: string
+}) {
+  const { incomeConceptName, candidates } = deduction
+  const target = candidates.find((c) => c.id === adjustId)
+  const validAmount = Number.isFinite(amount) && amount > 0
+
+  if (candidates.length === 0) {
+    return (
+      <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+        No hay {incomeConceptName} en {monthName}: el gasto se guarda sin ajustar ningún ingreso.
+      </p>
+    )
+  }
+
+  return (
+    <div className="space-y-2 rounded-md border bg-muted/50 p-3 text-sm">
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={adjust} onChange={(e) => onAdjustChange(e.target.checked)} />
+        Sumar al {incomeConceptName} de {monthName}
+      </label>
+      {adjust && candidates.length > 1 && (
+        <Select value={adjustId} onValueChange={onAdjustIdChange}>
+          <SelectTrigger className="h-8">
+            <SelectValue placeholder={`Hay ${candidates.length} en el mes: elegí cuál`} />
+          </SelectTrigger>
+          <SelectContent>
+            {candidates.map((c) => (
+              <SelectItem key={c.id} value={c.id}>{formatDay(c.date)} · {formatAmount(c.amount)}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+      {adjust && target && (
+        <p className="text-muted-foreground">
+          {incomeConceptName} del {formatDay(target.date)}: {formatAmount(target.amount)}
+          {validAmount && <> → <span className="font-medium text-foreground">{formatAmount(target.amount + amount)}</span></>}
+          {target.accountId !== accountId && target.accountName && <> · el gasto se guarda en {target.accountName}</>}
+        </p>
+      )}
+      {!adjust && <p className="text-muted-foreground">El gasto se guarda sin ajustar el ingreso.</p>}
+    </div>
   )
 }

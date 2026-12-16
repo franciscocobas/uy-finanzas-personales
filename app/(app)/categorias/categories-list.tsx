@@ -19,6 +19,8 @@ const CATEGORY_TYPE_LABELS: Record<string, string> = {
   EXPENSE: "Egreso",
 }
 
+const NO_DEDUCTION = "none"
+
 const MONTH_SHORT = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
 
 function CategoryForm({
@@ -119,13 +121,27 @@ function ConceptRow({ concept, categories }: { concept: Concept; categories: Cat
   const [editName, setEditName] = useState(concept.name)
   const [editCategoryId, setEditCategoryId] = useState(concept.categoryId)
   const [editPaymentUrl, setEditPaymentUrl] = useState(concept.paymentUrl ?? "")
+  const [editDeductFrom, setEditDeductFrom] = useState(concept.deductFromConceptId ?? NO_DEDUCTION)
   const [loading, setLoading] = useState(false)
+
+  const incomeConcepts = categories
+    .filter((c) => c.type === "INCOME")
+    .flatMap((c) => c.concepts)
+    .filter((c) => c.id !== concept.id && (c.active || c.id === concept.deductFromConceptId))
+  const deductFromName = incomeConcepts.find((c) => c.id === concept.deductFromConceptId)?.name
+  const isExpense = categories.find((c) => c.id === editCategoryId)?.type === "EXPENSE"
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
     if (!editName.trim()) return
     setLoading(true)
-    await updateConcept(concept.id, editName.trim(), editCategoryId, editPaymentUrl.trim())
+    await updateConcept(
+      concept.id,
+      editName.trim(),
+      editCategoryId,
+      editPaymentUrl.trim(),
+      isExpense && editDeductFrom !== NO_DEDUCTION ? editDeductFrom : null,
+    )
     setLoading(false)
     setEditing(false)
   }
@@ -158,6 +174,19 @@ function ConceptRow({ concept, categories }: { concept: Concept; categories: Cat
             className="h-8 text-sm w-52"
             type="url"
           />
+          {isExpense && (
+            <Select value={editDeductFrom} onValueChange={setEditDeductFrom}>
+              <SelectTrigger className="h-8 text-sm w-52" title="Se descuenta del ingreso">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NO_DEDUCTION}>No se descuenta de un ingreso</SelectItem>
+                {incomeConcepts.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>Se descuenta de {c.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           <Button type="submit" size="sm" disabled={loading}>{loading ? "..." : "Guardar"}</Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancelar</Button>
         </form>
@@ -175,6 +204,11 @@ function ConceptRow({ concept, categories }: { concept: Concept; categories: Cat
               )}
               {!concept.active && (
                 <span className="text-xs text-muted-foreground border rounded px-1.5 py-0.5">inactivo</span>
+              )}
+              {deductFromName && (
+                <span className="text-xs text-muted-foreground border rounded px-1.5 py-0.5">
+                  se descuenta de {deductFromName}
+                </span>
               )}
             </div>
             {concept.recurring && (

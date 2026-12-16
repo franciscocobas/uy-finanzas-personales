@@ -48,6 +48,11 @@ model Concept {
   active          Boolean       @default(true)
   category        Category      @relation(fields: [categoryId], references: [id])
   transactions    Transaction[]
+
+  // Concepto del ingreso del que se descuenta este gasto (ej: Cuota BHU → Sueldo la diaria)
+  deductFromConceptId String?
+  deductFromConcept   Concept?  @relation("ConceptDeduction", fields: [deductFromConceptId], references: [id], onDelete: SetNull)
+  deductedConcepts    Concept[] @relation("ConceptDeduction")
   recurringCompletions RecurringCompletion[]
 
   @@unique([name, categoryId])
@@ -77,6 +82,11 @@ model Transaction {
   account     Account?        @relation("AccountTransactions", fields: [accountId], references: [id])
 
   transferId  String?
+
+  // Ingreso al que se le sumó este gasto al registrarlo (el descuento no salió de la cuenta)
+  adjustsTransactionId String?
+  adjustsTransaction   Transaction?  @relation("TransactionAdjustment", fields: [adjustsTransactionId], references: [id], onDelete: SetNull)
+  adjustedBy           Transaction[] @relation("TransactionAdjustment")
 
   createdAt   DateTime        @default(now())
 }

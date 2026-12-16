@@ -89,6 +89,39 @@ export async function getFormData() {
   return { accounts, categories, defaultAccountId }
 }
 
+function monthRange(dateStr: string) {
+  const d = parseLocalDate(dateStr)
+  const start = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1))
+  const end = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))
+  return { start, end }
+}
+
+// Si el concepto se descuenta de un ingreso (ej: Cuota BHU → Sueldo la diaria), devuelve los
+// comprobantes de ese ingreso en el mes de la fecha, para sumarles el gasto al guardarlo.
+export async function getDeductionPreview(conceptId: string, date: string) {
+  const concept = await prisma.concept.findUnique({
+    where: { id: conceptId },
+    include: { deductFromConcept: true },
+  })
+  if (!concept?.deductFromConcept) return null
+  const { start, end } = monthRange(date)
+  const candidates = await prisma.transaction.findMany({
+    where: { conceptId: concept.deductFromConcept.id, type: "INCOME", date: { gte: start, lt: end } },
+    include: { account: { select: { name: true } } },
+    orderBy: { date: "asc" },
+  })
+  return {
+    incomeConceptName: concept.deductFromConcept.name,
+    candidates: candidates.map((t) => ({
+      id: t.id,
+      date: t.date.toISOString().split("T")[0],
+      amount: Number(t.amount),
+      accountId: t.accountId,
+      accountName: t.account?.name ?? null,
+    })),
+  }
+}
+
 export async function createTransaction(data: {
   date: string
   type: TransactionType
@@ -98,8 +131,12 @@ export async function createTransaction(data: {
   accountId?: string
   fromAccountId?: string
   toAccountId?: string
+  // Ingreso al que se le suma este gasto (el descuento no salió de la cuenta)
+  adjustTransactionId?: string
 }) {
-  if (data.type === "TRANSFER") {
+  if (data.adjustTransactionId) {
+    await createAdjustingExpense(data, data.adjustTransactionId)
+  } else if (data.type === "TRANSFER") {
     const [fromAccount, toAccount] = await Promise.all([
       prisma.account.findUnique({ where: { id: data.fromAccountId! }, select: { name: true } }),
       prisma.account.findUnique({ where: { id: data.toAccountId! }, select: { name: true } }),
@@ -145,6 +182,45 @@ export async function createTransaction(data: {
   }
   revalidatePath("/transacciones")
   revalidatePath("/")
+}
+
+async function createAdjustingExpense(
+  data: { date: string; type: TransactionType; amount: number; description?: string; conceptId?: string },
+  incomeId: string,
+) {
+  if (data.type !== "EXPENSE" || !data.conceptId) throw new Error("Solo un egreso con concepto puede ajustar un ingreso")
+  const [concept, income] = await Promise.all([
+    prisma.concept.findUnique({ where: { id: data.conceptId }, select: { deductFromConceptId: true } }),
+    prisma.transaction.findUnique({ where: { id: incomeId } }),
+  ])
+  const { start, end } = monthRange(data.date)
+  if (
+    !income ||
+    !concept?.deductFromConceptId ||
+    income.type !== "INCOME" ||
+    income.conceptId !== concept.deductFromConceptId ||
+    income.date < start ||
+    income.date >= end
+  ) {
+    throw new Error("El ingreso a ajustar no corresponde al concepto o al mes del gasto")
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.transaction.create({
+      data: {
+        date: parseLocalDate(data.date),
+        type: "EXPENSE",
+        amount: data.amount,
+        description: data.description,
+        conceptId: data.conceptId,
+        // Misma cuenta que el ingreso: el gasto y el ajuste se compensan y el saldo no cambia
+        accountId: income.accountId,
+        adjustsTransactionId: income.id,
+      },
+    })
+    await tx.transaction.update({ where: { id: income.id }, data: { amount: { increment: data.amount } } })
+    await tx.concept.update({ where: { id: data.conceptId }, data: { dueDateNote: null } })
+  })
 }
 
 export async function updateTransaction(
