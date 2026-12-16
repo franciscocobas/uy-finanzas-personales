@@ -40,7 +40,7 @@ export function formatDate(date: Date) {
 
 function buildEditingProps(t: SerializedTransaction, allTransactions: SerializedTransaction[]) {
   if (t.type !== "TRANSFER") {
-    return { id: t.id, type: t.type, date: t.date, amount: t.amount, description: t.description, conceptId: t.conceptId, accountId: t.accountId, transferId: null }
+    return { id: t.id, type: t.type, date: t.date, amount: t.amount, description: t.description, conceptId: t.conceptId, accountId: t.accountId, transferId: null, adjustsTransactionId: t.adjustsTransactionId }
   }
   const partner = allTransactions.find((o) => o.transferId && o.transferId === t.transferId && o.id !== t.id)
   const isOutgoing = t.description?.startsWith("→")
@@ -120,7 +120,9 @@ export function TransactionRow({ transaction: t, allTransactions, accounts, cate
           <div className="mt-4 pt-4 border-t">
             {confirmingDelete ? (
               <div className="flex items-center gap-3">
-                <span className="text-sm text-muted-foreground">¿Confirmás la eliminación?</span>
+                <span className="text-sm text-muted-foreground">
+                  ¿Confirmás la eliminación?{t.adjustsTransactionId && " Su importe se le resta al ingreso al que se había sumado."}
+                </span>
                 <Button
                   variant="destructive"
                   size="sm"

@@ -45,6 +45,8 @@ interface EditingTransaction {
   conceptId: string | null
   accountId: string | null
   transferId: string | null
+  // Ingreso al que se sumó este gasto (ej: Cuota BHU → Sueldo la diaria)
+  adjustsTransactionId?: string | null
   // for transfers, we need both accounts — passed from the list
   fromAccountId?: string
   toAccountId?: string
@@ -216,6 +218,13 @@ export function TransactionForm({ accounts, categories, defaultAccountId, onDone
           <Label>Concepto</Label>
           <ConceptCombobox categories={filteredCategories} value={conceptId} onChange={setConceptId} />
         </div>
+      )}
+
+      {editing?.adjustsTransactionId && (
+        <p className="rounded-md border bg-muted/50 p-3 text-sm text-muted-foreground">
+          Este gasto está sumado a un ingreso: si cambiás el importe, la diferencia se ajusta en el ingreso.
+          Si cambiás el concepto o lo pasás a otro mes, se desvincula y al ingreso se le resta el importe original.
+        </p>
       )}
 
       {deduction && (

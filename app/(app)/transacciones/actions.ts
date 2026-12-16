@@ -235,7 +235,10 @@ export async function updateTransaction(
     toAccountId?: string
   }
 ) {
-  const existing = await prisma.transaction.findUnique({ where: { id }, select: { type: true, transferId: true } })
+  const existing = await prisma.transaction.findUnique({
+    where: { id },
+    select: { type: true, transferId: true, amount: true, adjustsTransactionId: true },
+  })
   if (!existing) return
 
   if (existing.type === "TRANSFER" && existing.transferId) {
@@ -267,6 +270,8 @@ export async function updateTransaction(
         },
       }),
     ])
+  } else if (existing.adjustsTransactionId) {
+    await updateAdjustingExpense(id, Number(existing.amount), existing.adjustsTransactionId, data)
   } else {
     await prisma.transaction.update({
       where: { id },
@@ -282,9 +287,61 @@ export async function updateTransaction(
   revalidatePath("/transacciones")
 }
 
+// Edita un gasto que se sumó a un ingreso. Si sigue correspondiendo (mismo concepto de descuento y
+// mismo mes que el ingreso), la diferencia de importe se traslada al ingreso. Si no, se desvincula
+// y al ingreso se le resta lo que se le había sumado.
+async function updateAdjustingExpense(
+  id: string,
+  oldAmount: number,
+  incomeId: string,
+  data: { date: string; amount: number; description?: string; conceptId?: string; accountId?: string },
+) {
+  const [income, concept] = await Promise.all([
+    prisma.transaction.findUnique({ where: { id: incomeId } }),
+    data.conceptId
+      ? prisma.concept.findUnique({ where: { id: data.conceptId }, select: { deductFromConceptId: true } })
+      : null,
+  ])
+  const date = parseLocalDate(data.date)
+  const stillLinked =
+    !!income &&
+    concept?.deductFromConceptId === income.conceptId &&
+    date.getUTCFullYear() === income.date.getUTCFullYear() &&
+    date.getUTCMonth() === income.date.getUTCMonth()
+
+  await prisma.$transaction(async (tx) => {
+    await tx.transaction.update({
+      where: { id },
+      data: {
+        date,
+        amount: data.amount,
+        description: data.description,
+        conceptId: data.conceptId,
+        accountId: stillLinked ? income.accountId : data.accountId!,
+        adjustsTransactionId: stillLinked ? income.id : null,
+      },
+    })
+    if (!income) return
+    const delta = stillLinked ? data.amount - oldAmount : -oldAmount
+    if (delta !== 0) {
+      await tx.transaction.update({ where: { id: income.id }, data: { amount: { increment: delta } } })
+    }
+  })
+}
+
 export async function deleteTransaction(id: string) {
-  const t = await prisma.transaction.findUnique({ where: { id }, select: { transferId: true } })
-  if (t?.transferId) {
+  const t = await prisma.transaction.findUnique({
+    where: { id },
+    select: { transferId: true, amount: true, adjustsTransactionId: true },
+  })
+  if (t?.adjustsTransactionId) {
+    // El gasto se había sumado a un ingreso: al borrarlo, se le resta
+    const incomeId = t.adjustsTransactionId
+    await prisma.$transaction([
+      prisma.transaction.delete({ where: { id } }),
+      prisma.transaction.update({ where: { id: incomeId }, data: { amount: { decrement: t.amount } } }),
+    ])
+  } else if (t?.transferId) {
     await prisma.transaction.deleteMany({ where: { transferId: t.transferId } })
   } else {
     await prisma.transaction.delete({ where: { id } })
