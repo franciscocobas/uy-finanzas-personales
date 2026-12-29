@@ -42,6 +42,7 @@ pnpm
 - [x] /preguntar: preguntas en lenguaje natural que Claude responde consultando la base con un rol de solo lectura (`DATABASE_URL_READONLY`, sin acceso a `User`); cada pregunta se guarda en `SavedQuestion` y se muestra en un historial (ver de nuevo sin volver a pagar, borrar)
 - [x] Parser de importación para Prex (lee columnas por encabezado: soporta el export viejo y el nuevo de nov-2026)
 - [x] /sueldos: recibos por trabajo y año, con sus haberes y descuentos (modelos `Job`, `Payslip`, `PayslipLine`). Se cargan desde los PDF con `pnpm tsx scripts/import-payslips.ts <archivo o carpeta> [--apply]`; no generan transacciones
+- [x] /sueldos: aguinaldo por semestre (`lib/bonus.ts`): según recibo, generado y estimado del próximo. En SUBTE también según lo cobrado (un doceavo de los ingresos `Sueldo SUBTE`), porque la cooperativa lo calcula sobre lo que paga
 
 ## Modelo de transferencias
 

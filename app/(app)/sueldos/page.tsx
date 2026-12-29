@@ -1,6 +1,7 @@
 import { ChevronRight } from "lucide-react"
 import { prisma } from "@/lib/prisma"
 import type { PayslipType } from "@/lib/generated/prisma/client"
+import { calculateBonus, currentBonus, paymentsToPayslips, semesterMonths, type Bonus } from "@/lib/bonus"
 import { YearSelect } from "../presupuesto/year-select"
 
 const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Setiembre", "Octubre", "Noviembre", "Diciembre"]
@@ -11,6 +12,10 @@ const TYPE_LABELS: Record<PayslipType, string> = {
   VACATION: "Licencia y salario vacacional",
   FINAL: "Liquidación final",
 }
+
+// Trabajos que calculan el aguinaldo sobre lo que pagan y no sobre el nominal del recibo:
+// un doceavo de lo cobrado con ese concepto, sin restar aportes
+const PAID_BASIS_CONCEPTS: Record<string, string> = { SUBTE: "Sueldo SUBTE" }
 
 const fmt = (n: unknown) =>
   Number(n).toLocaleString("es-UY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -42,6 +47,53 @@ export default async function SueldosPage({ searchParams }: { searchParams: Prom
         },
       })
     : []
+
+  // El aguinaldo cruza años (diciembre a mayo), así que necesita los recibos de todos
+  const allPayslips = await prisma.payslip.findMany({
+    where: { jobId: { in: jobs.map((j) => j.id) } },
+    select: { jobId: true, type: true, year: true, month: true, contributionBase: true, netPay: true },
+  })
+  const payments = await prisma.transaction.findMany({
+    where: { type: "INCOME", concept: { name: { in: Object.values(PAID_BASIS_CONCEPTS) } } },
+    select: { date: true, amount: true, concept: { select: { name: true } } },
+  })
+  const [todayYear, todayMonth] = new Date()
+    .toLocaleDateString("en-CA", { timeZone: "America/Montevideo" })
+    .split("-")
+    .map(Number)
+  const today = { year: todayYear, month: todayMonth }
+
+  const getBonuses = (job: { id: string; name: string; endDate: Date | null }) => {
+    const payslips = allPayslips
+      .filter((p) => p.jobId === job.id)
+      .map((p) => ({ ...p, contributionBase: Number(p.contributionBase), netPay: Number(p.netPay) }))
+    const paid = PAID_BASIS_CONCEPTS[job.name]
+      ? paymentsToPayslips(
+          payments
+            .filter((t) => t.concept?.name === PAID_BASIS_CONCEPTS[job.name])
+            .map((t) => ({ date: t.date, amount: Number(t.amount) }))
+        )
+      : null
+    const current = currentBonus(today)
+    const semesters: { payYear: number; payMonth: 6 | 12 }[] = [
+      { payYear: year, payMonth: 6 },
+      { payYear: year, payMonth: 12 },
+    ]
+    // En diciembre ya se genera el de junio del año siguiente
+    if (year === today.year && current.payYear > year) semesters.push(current)
+    return semesters
+      .map((s) => {
+        const bonus = calculateBonus(payslips, s.payYear, s.payMonth, today)
+        const paidBonus = paid && calculateBonus(paid, s.payYear, s.payMonth, today)
+        return {
+          ...bonus,
+          ...(job.endDate && { projected: null, projectedNet: null }),
+          paidBasis: paidBonus && (job.endDate ? paidBonus.accrued : paidBonus.projected ?? paidBonus.accrued),
+        }
+      })
+      .filter((b) => b.accrued > 0 || b.receipt || b.projected)
+      .reverse()
+  }
 
   type Payslip = (typeof jobs)[number]["payslips"][number]
   const sum = (list: Payslip[], field: "totalEarnings" | "totalDeductions" | "netPay") =>
@@ -81,6 +133,8 @@ export default async function SueldosPage({ searchParams }: { searchParams: Prom
             </div>
           </dl>
 
+          <BonusList bonuses={getBonuses(job)} />
+
           <div className="divide-y rounded-lg border">
             {job.payslips.map((p) => (
               <details key={p.id} className="group">
@@ -109,6 +163,59 @@ export default async function SueldosPage({ searchParams }: { searchParams: Prom
           </div>
         </section>
       ))}
+    </div>
+  )
+}
+
+function BonusList({ bonuses }: { bonuses: (Bonus & { paidBasis: number | null })[] }) {
+  if (bonuses.length === 0) return null
+  return (
+    <div className="divide-y rounded-lg border text-sm">
+      <div className="flex justify-between px-3 py-2">
+        <h4 className="font-semibold">Aguinaldos</h4>
+        <span className="text-muted-foreground">Nominal / líquido aprox.</span>
+      </div>
+      {bonuses.map((b) => {
+        const [first, , , , , last] = semesterMonths(b.payYear, b.payMonth)
+        return (
+          <div key={`${b.payYear}-${b.payMonth}`} className="space-y-1 px-3 py-3">
+            <p className="font-medium">
+              {MONTHS[b.payMonth - 1]} {b.payYear}
+              <span className="font-normal text-muted-foreground">
+                {" "}
+                · {MONTHS[first.month - 1].toLowerCase()} {first.year} a {MONTHS[last.month - 1].toLowerCase()} {last.year}
+              </span>
+            </p>
+            {b.receipt && <BonusRow label="Recibo" nominal={b.receipt.nominal} net={b.receipt.net} />}
+            <BonusRow label={b.projected === null ? "Según recibos" : "Generado hasta ahora"} nominal={b.accrued} net={b.accruedNet} />
+            {b.projected !== null && b.projectedNet !== null && (
+              <BonusRow label="Estimado al cobrar" nominal={b.projected} net={b.projectedNet} />
+            )}
+            {b.paidBasis !== null && (
+              <BonusRow
+                label={b.projected === null ? "Según lo cobrado" : "Estimado según lo cobrado"}
+                net={b.paidBasis}
+              />
+            )}
+            {b.missing.length > 0 && (
+              <p className="text-amber-700">
+                Cálculo incompleto: falta el recibo de {b.missing.map((m) => `${MONTHS[m.month - 1].toLowerCase()} ${m.year}`).join(", ")}.
+              </p>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function BonusRow({ label, nominal, net }: { label: string; nominal?: number; net: number }) {
+  return (
+    <div className="flex justify-between gap-3">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="tabular-nums">
+        {nominal === undefined ? "–" : fmt(nominal)} / {fmt(net)}
+      </span>
     </div>
   )
 }
