@@ -125,3 +125,77 @@ model SavedQuestion {
   costUsd   Float    @default(0)
   createdAt DateTime @default(now())
 }
+
+// Módulo de sueldos: cada trabajo con sus recibos, y cada recibo con sus haberes y
+// descuentos tal como figuran impresos. No reemplaza a los ingresos de Transaction.
+model Job {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  payType   PayType
+  startDate DateTime  @db.Date
+  endDate   DateTime? @db.Date
+  payslips  Payslip[]
+}
+
+model Payslip {
+  id         String      @id @default(cuid())
+  jobId      String
+  job        Job         @relation(fields: [jobId], references: [id])
+  type       PayslipType
+  number     String // Nº de liquidación, sin espacios (ej: 3700N)
+  year       Int
+  month      Int // 1-12, según la fecha de cargo
+  chargeDate DateTime    @db.Date
+  payDate    DateTime?   @db.Date
+
+  // Totales impresos en el recibo
+  totalEarnings   Decimal @db.Decimal(12, 2)
+  totalDeductions Decimal @db.Decimal(12, 2)
+  netPay          Decimal @db.Decimal(12, 2)
+
+  // Bases impresas en el recibo
+  contributionBase  Decimal  @db.Decimal(12, 2) // Imp. Jub.
+  vacationPay       Decimal? @db.Decimal(12, 2) // Sal. vacacional (no aporta a BPS)
+  irpfBase          Decimal  @db.Decimal(12, 2) // Imp. IRPF
+  irpfComputable    Decimal  @db.Decimal(12, 2) // Computable IRPF
+  irpfDeductionBase Decimal  @db.Decimal(12, 2) // Imp. Ded.
+
+  lines     PayslipLine[]
+  createdAt DateTime      @default(now())
+
+  @@unique([jobId, number])
+  @@index([year, month])
+}
+
+model PayslipLine {
+  id        String          @id @default(cuid())
+  payslipId String
+  payslip   Payslip         @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+  position  Int
+  kind      PayslipLineKind
+  code      Int
+  name      String
+  quantity  Decimal?        @db.Decimal(10, 2) // días, horas o jornales
+  unitPrice Decimal?        @db.Decimal(12, 2)
+  rate      Decimal?        @db.Decimal(5, 2) // porcentaje, en los descuentos
+  amount    Decimal         @db.Decimal(12, 2)
+
+  @@unique([payslipId, position])
+}
+
+enum PayType {
+  MONTHLY
+  DAILY
+}
+
+enum PayslipType {
+  SALARY
+  BONUS
+  VACATION
+  FINAL
+}
+
+enum PayslipLineKind {
+  EARNING
+  DEDUCTION
+}

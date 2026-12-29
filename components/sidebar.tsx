@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { signOut } from "next-auth/react"
-import { LayoutDashboard, ArrowLeftRight, Settings, LogOut, Upload, PiggyBank, Mic, MessageCircleQuestion } from "lucide-react"
+import { LayoutDashboard, ArrowLeftRight, Settings, LogOut, Upload, PiggyBank, Mic, MessageCircleQuestion, Banknote } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 
@@ -13,6 +13,7 @@ const navItems = [
   { href: "/dictar", label: "Dictar gasto", icon: Mic },
   { href: "/preguntar", label: "Preguntar", icon: MessageCircleQuestion },
   { href: "/presupuesto", label: "Presupuesto", icon: PiggyBank },
+  { href: "/sueldos", label: "Sueldos", icon: Banknote },
   { href: "/importar", label: "Importar", icon: Upload },
   // Ajustes agrupa páginas que conservan su propia ruta
   { href: "/ajustes", label: "Ajustes", icon: Settings, also: ["/cuentas", "/categorias"] },
