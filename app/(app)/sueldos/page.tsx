@@ -1,5 +1,7 @@
+import Link from "next/link"
 import { ChevronRight } from "lucide-react"
 import { prisma } from "@/lib/prisma"
+import { cn } from "@/lib/utils"
 import type { PayslipType } from "@/lib/generated/prisma/client"
 import { calculateBonus, currentBonus, paymentsToPayslips, semesterMonths, type Bonus } from "@/lib/bonus"
 import { YearSelect } from "../presupuesto/year-select"
@@ -22,8 +24,8 @@ const fmt = (n: unknown) =>
 
 const fmtDate = (d: Date) => d.toLocaleDateString("es-UY", { timeZone: "UTC" })
 
-export default async function SueldosPage({ searchParams }: { searchParams: Promise<{ year?: string }> }) {
-  const { year: yearParam } = await searchParams
+export default async function SueldosPage({ searchParams }: { searchParams: Promise<{ year?: string; job?: string }> }) {
+  const { year: yearParam, job: jobParam } = await searchParams
 
   const yearRows = await prisma.payslip.findMany({
     distinct: ["year"],
@@ -34,24 +36,23 @@ export default async function SueldosPage({ searchParams }: { searchParams: Prom
   const requested = Number(yearParam)
   const year = years.includes(requested) ? requested : years[0]
 
-  const jobs = year
-    ? await prisma.job.findMany({
-        where: { payslips: { some: { year } } },
-        orderBy: { name: "asc" },
-        include: {
-          payslips: {
-            where: { year },
-            orderBy: [{ chargeDate: "desc" }, { number: "desc" }],
-            include: { lines: { orderBy: { position: "asc" } } },
-          },
-        },
-      })
-    : []
+  const jobs = await prisma.job.findMany({
+    where: { payslips: { some: {} } },
+    orderBy: { name: "asc" },
+    include: {
+      payslips: {
+        where: { year },
+        orderBy: [{ chargeDate: "desc" }, { number: "desc" }],
+        include: { lines: { orderBy: { position: "asc" } } },
+      },
+    },
+  })
+  const job = jobs.find((j) => j.name === jobParam) ?? jobs[0]
 
   // El aguinaldo cruza años (diciembre a mayo), así que necesita los recibos de todos
   const allPayslips = await prisma.payslip.findMany({
-    where: { jobId: { in: jobs.map((j) => j.id) } },
-    select: { jobId: true, type: true, year: true, month: true, contributionBase: true, netPay: true },
+    where: { jobId: job?.id ?? "" },
+    select: { type: true, year: true, month: true, contributionBase: true, netPay: true },
   })
   const payments = await prisma.transaction.findMany({
     where: { type: "INCOME", concept: { name: { in: Object.values(PAID_BASIS_CONCEPTS) } } },
@@ -63,10 +64,12 @@ export default async function SueldosPage({ searchParams }: { searchParams: Prom
     .map(Number)
   const today = { year: todayYear, month: todayMonth }
 
-  const getBonuses = (job: { id: string; name: string; endDate: Date | null }) => {
-    const payslips = allPayslips
-      .filter((p) => p.jobId === job.id)
-      .map((p) => ({ ...p, contributionBase: Number(p.contributionBase), netPay: Number(p.netPay) }))
+  const getBonuses = (job: { name: string; endDate: Date | null }) => {
+    const payslips = allPayslips.map((p) => ({
+      ...p,
+      contributionBase: Number(p.contributionBase),
+      netPay: Number(p.netPay),
+    }))
     const paid = PAID_BASIS_CONCEPTS[job.name]
       ? paymentsToPayslips(
           payments
@@ -106,17 +109,36 @@ export default async function SueldosPage({ searchParams }: { searchParams: Prom
         {year && <YearSelect years={years} selected={year} />}
       </div>
 
-      {jobs.length === 0 && <p className="text-sm text-muted-foreground">Todavía no hay recibos cargados.</p>}
+      {jobs.length > 1 && (
+        <nav aria-label="Trabajos" className="flex gap-1 overflow-x-auto border-b">
+          {jobs.map((j) => (
+            <Link
+              key={j.id}
+              href={`/sueldos?${new URLSearchParams({ job: j.name, year: String(year) })}`}
+              aria-current={j.id === job.id ? "page" : undefined}
+              className={cn(
+                "shrink-0 border-b-2 px-4 py-2 text-sm font-medium transition-colors",
+                j.id === job.id
+                  ? "border-primary text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {j.name}
+            </Link>
+          ))}
+        </nav>
+      )}
 
-      {jobs.map((job) => (
+      {!job && <p className="text-sm text-muted-foreground">Todavía no hay recibos cargados.</p>}
+
+      {job && (
         <section key={job.id} className="space-y-3">
-          <div>
-            <h3 className="text-lg font-semibold">{job.name}</h3>
-            <p className="text-sm text-muted-foreground">
-              {job.payType === "MONTHLY" ? "Mensual" : "Jornalero"} · Ingreso {fmtDate(job.startDate)}
-              {job.endDate && ` · Egreso ${fmtDate(job.endDate)}`}
-            </p>
-          </div>
+          <h3 className="sr-only">{job.name}</h3>
+          <p className="text-sm text-muted-foreground">
+            {jobs.length === 1 && `${job.name} · `}
+            {job.payType === "MONTHLY" ? "Mensual" : "Jornalero"} · Ingreso {fmtDate(job.startDate)}
+            {job.endDate && ` · Egreso ${fmtDate(job.endDate)}`}
+          </p>
 
           <dl className="grid grid-cols-3 gap-2 rounded-lg border p-3 text-sm">
             <div>
@@ -135,7 +157,10 @@ export default async function SueldosPage({ searchParams }: { searchParams: Prom
 
           <BonusList bonuses={getBonuses(job)} />
 
-          <div className="divide-y rounded-lg border">
+          {job.payslips.length === 0 && (
+            <p className="text-sm text-muted-foreground">No hay recibos de {year} para este trabajo.</p>
+          )}
+          <div className="divide-y rounded-lg border empty:hidden">
             {job.payslips.map((p) => (
               <details key={p.id} className="group">
                 <summary className="flex cursor-pointer list-none items-center gap-3 px-3 py-3 hover:bg-accent [&::-webkit-details-marker]:hidden">
@@ -162,7 +187,7 @@ export default async function SueldosPage({ searchParams }: { searchParams: Prom
             ))}
           </div>
         </section>
-      ))}
+      )}
     </div>
   )
 }
@@ -199,7 +224,7 @@ function BonusList({ bonuses }: { bonuses: (Bonus & { paidBasis: number | null }
             )}
             {b.missing.length > 0 && (
               <p className="text-amber-700">
-                Cálculo incompleto: falta el recibo de {b.missing.map((m) => `${MONTHS[m.month - 1].toLowerCase()} ${m.year}`).join(", ")}.
+                Cálculo incompleto: falta el recibo de sueldo de {b.missing.map((m) => `${MONTHS[m.month - 1].toLowerCase()} ${m.year}`).join(", ")}.
               </p>
             )}
           </div>
