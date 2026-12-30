@@ -4,7 +4,7 @@ import { useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { getModule, Sidebar } from "@/components/sidebar"
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { Button } from "@/components/ui/button"
 import { Menu, Mic } from "lucide-react"
 
@@ -28,7 +28,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 <Menu className="h-5 w-5" />
               </Button>
             </SheetTrigger>
-            <SheetContent side="left" className="p-0 w-60">
+            <SheetContent side="left" className="p-0 w-60" aria-describedby={undefined}>
+              <SheetTitle className="sr-only">Menú</SheetTitle>
               <Sidebar onClose={() => setOpen(false)} />
             </SheetContent>
           </Sheet>
