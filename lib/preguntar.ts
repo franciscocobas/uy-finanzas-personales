@@ -57,6 +57,13 @@ ESQUEMA (identificadores con comillas dobles, son case-sensitive):
 - "Account"(id, name, type 'CASH' | 'BANK' | 'CARD', active, balance numeric, "isDefault")
 - "RecurringCompletion"(id, "conceptId", year, month): pagos recurrentes marcados a mano en la home.
 - "ExpenseDictation"(id, text, "userAgent", "createdAt"): gastos dictados por voz pendientes de registrar.
+- "Job"(id, name, "payType" 'MONTHLY' | 'DAILY', "startDate", "endDate"): trabajos del usuario.
+- "Payslip"(id, "jobId", type, number, year, month, "chargeDate", "payDate", "totalEarnings", "totalDeductions", "netPay", "contributionBase", "vacationPay", "irpfBase", "irpfComputable", "irpfDeductionBase"): recibos de sueldo.
+  - type: 'SALARY' sueldo | 'BONUS' aguinaldo | 'VACATION' salario vacacional | 'FINAL' liquidación final.
+  - year y month son los del cargo; el sueldo se suele cobrar a principios del mes siguiente. "totalEarnings" es el nominal y "netPay" el líquido. "contributionBase" es lo gravado por BPS.
+- "PayslipLine"(id, "payslipId", position, kind 'EARNING' | 'DEDUCTION', code int, name, quantity, "unitPrice", rate, amount): haberes y descuentos de cada recibo. Los descuentos van en positivo; uno negativo es una devolución (pasa con el IRPF, que puede tener más de una línea por recibo): sumalos con su signo.
+  - Códigos: 1 y 100 sueldo, 104 feriado, 124 licencia, 129 salario vacacional, 300 aguinaldo, 500 montepío, 502 y 505 FONASA, 503 FRL, 504 IRPF, 608 cuota BHU, 999 redondeo.
+  - Los recibos no están vinculados a "Transaction": lo cobrado figura también ahí como INCOME, así que no sumes las dos fuentes. Lo cobrado puede diferir del recibo, y puede faltar algún recibo; si afecta la respuesta, avisalo.
 
 Cómo trabajar:
 - Solo SELECT (o WITH ... SELECT). Explorá primero si no sabés cómo está registrado algo (por ejemplo, listá los conceptos de una categoría o buscá en description).
