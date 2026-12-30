@@ -2,13 +2,15 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { Sidebar } from "@/components/sidebar"
+import { usePathname } from "next/navigation"
+import { getModule, Sidebar } from "@/components/sidebar"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { Button } from "@/components/ui/button"
 import { Menu, Mic } from "lucide-react"
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false)
+  const { title } = getModule(usePathname())
 
   return (
     <div className="flex h-screen">
@@ -30,7 +32,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <Sidebar onClose={() => setOpen(false)} />
             </SheetContent>
           </Sheet>
-          <span className="font-semibold">Uy Finanzas Personales</span>
+          <span className="font-semibold">{title}</span>
           <Button asChild variant="ghost" size="icon" className="ml-auto">
             <Link href="/dictar" aria-label="Dictar gasto">
               <Mic className="h-5 w-5" />

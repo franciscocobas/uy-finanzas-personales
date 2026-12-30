@@ -103,3 +103,12 @@ export function paymentsToPayslips(payments: { date: Date; amount: number }[]): 
   }
   return [...byMonth.values()]
 }
+
+/** Año y mes actuales en Uruguay. */
+export function currentYearMonth() {
+  const [year, month] = new Date()
+    .toLocaleDateString("en-CA", { timeZone: "America/Montevideo" })
+    .split("-")
+    .map(Number)
+  return { year, month }
+}

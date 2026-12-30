@@ -3,12 +3,8 @@ import { ChevronRight } from "lucide-react"
 import { prisma } from "@/lib/prisma"
 import { cn } from "@/lib/utils"
 import type { PayslipType } from "@/lib/generated/prisma/client"
-import { calculateBonus, currentBonus, paymentsToPayslips, semesterMonths, type Bonus } from "@/lib/bonus"
-import { estimateIrpf } from "@/lib/irpf"
+import { calculateBonus, currentBonus, currentYearMonth, paymentsToPayslips, semesterMonths, type Bonus } from "@/lib/bonus"
 import { YearSelect } from "../presupuesto/year-select"
-import { IrpfSummary } from "./irpf-summary"
-
-const IRPF_TAB = "IRPF"
 
 const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Setiembre", "Octubre", "Noviembre", "Diciembre"]
 
@@ -51,10 +47,7 @@ export default async function SueldosPage({ searchParams }: { searchParams: Prom
       },
     },
   })
-  const showIrpf = jobParam === IRPF_TAB && jobs.length > 0
-  const job = showIrpf ? undefined : (jobs.find((j) => j.name === jobParam) ?? jobs[0])
-  const tabs = jobs.length > 0 ? [...jobs.map((j) => j.name), IRPF_TAB] : []
-  const activeTab = showIrpf ? IRPF_TAB : job?.name
+  const job = jobs.find((j) => j.name === jobParam) ?? jobs[0]
 
   // El aguinaldo cruza años (diciembre a mayo), así que necesita los recibos de todos
   const allPayslips = await prisma.payslip.findMany({
@@ -65,41 +58,14 @@ export default async function SueldosPage({ searchParams }: { searchParams: Prom
       year: true,
       month: true,
       contributionBase: true,
-      vacationPay: true,
       netPay: true,
-      lines: { select: { kind: true, code: true, amount: true } },
     },
   })
   const payments = await prisma.transaction.findMany({
     where: { type: "INCOME", concept: { name: { in: Object.values(PAID_BASIS_CONCEPTS) } } },
     select: { date: true, amount: true, concept: { select: { name: true } } },
   })
-  const [todayYear, todayMonth] = new Date()
-    .toLocaleDateString("en-CA", { timeZone: "America/Montevideo" })
-    .split("-")
-    .map(Number)
-  const today = { year: todayYear, month: todayMonth }
-
-  const irpf = showIrpf
-    ? estimateIrpf(
-        jobs.map((j) => ({
-          name: j.name,
-          startDate: j.startDate,
-          endDate: j.endDate,
-          payslips: allPayslips
-            .filter((p) => p.jobId === j.id)
-            .map((p) => ({
-              ...p,
-              contributionBase: Number(p.contributionBase),
-              vacationPay: p.vacationPay === null ? null : Number(p.vacationPay),
-              netPay: Number(p.netPay),
-              lines: p.lines.map((l) => ({ ...l, amount: Number(l.amount) })),
-            })),
-        })),
-        year,
-        today
-      )
-    : null
+  const today = currentYearMonth()
 
   const getBonuses = (job: { id: string; name: string; endDate: Date | null }) => {
     const payslips = allPayslips
@@ -140,33 +106,31 @@ export default async function SueldosPage({ searchParams }: { searchParams: Prom
   return (
     <div className="max-w-3xl space-y-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-2xl font-semibold">Sueldos</h2>
+        <h2 className="text-2xl font-semibold">Recibos de sueldo</h2>
         {year && <YearSelect years={years} selected={year} />}
       </div>
 
-      {tabs.length > 0 && (
+      {jobs.length > 0 && (
         <nav aria-label="Trabajos" className="flex gap-1 overflow-x-auto border-b">
-          {tabs.map((tab) => (
+          {jobs.map(({ name }) => (
             <Link
-              key={tab}
-              href={`/sueldos?${new URLSearchParams({ job: tab, year: String(year) })}`}
-              aria-current={tab === activeTab ? "page" : undefined}
+              key={name}
+              href={`/sueldos?${new URLSearchParams({ job: name, year: String(year) })}`}
+              aria-current={name === job.name ? "page" : undefined}
               className={cn(
                 "shrink-0 border-b-2 px-4 py-2 text-sm font-medium transition-colors",
-                tab === activeTab
+                name === job.name
                   ? "border-primary text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground"
               )}
             >
-              {tab}
+              {name}
             </Link>
           ))}
         </nav>
       )}
 
       {jobs.length === 0 && <p className="text-sm text-muted-foreground">Todavía no hay recibos cargados.</p>}
-
-      {irpf && <IrpfSummary estimate={irpf} year={year} />}
 
       {job && (
         <section key={job.id} className="space-y-3">
